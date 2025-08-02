@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Dashboard SOL + Tín hiệu</title>
+  <style>
+    body { font-family: Arial; background: #f4f4f4; padding: 30px; text-align: center; }
+    h2 { color: #333; }
+    table { margin: auto; border-collapse: collapse; margin-top: 20px; }
+    th, td { border: 1px solid #ccc; padding: 12px 20px; font-size: 16px; }
+    th { background-color: #eaeaea; }
+    .green { color: green; font-weight: bold; }
+    .red { color: red; font-weight: bold; }
+    .gray { color: #777; font-style: italic; }
+  </style>
+</head>
+<body>
+  <h2>📊 DASHBOARD PHÂN TÍCH SOL/USDT</h2>
+  <table>
+    <tr><th>Thông số</th><th>Giá trị</th></tr>
+    <tr><td>Giá hiện tại</td><td id="price">...</td></tr>
+    <tr><td>EMA20</td><td id="ema20">...</td></tr>
+    <tr><td>RSI(6)</td><td id="rsi6">...</td></tr>
+    <tr><td>RSI(24)</td><td id="rsi24">...</td></tr>
+    <tr><td>MACD</td><td id="macd">...</td></tr>
+    <tr><td>Signal</td><td id="signal">...</td></tr>
+    <tr><td>Histogram</td><td id="histogram">...</td></tr>
+  </table>
+
+  <h3 id="signalText" class="gray">Đang phân tích tín hiệu...</h3>
+  <h4>Chi tiết điều kiện:</h4>
+<ul id="conditionsList" style="list-style:none;padding-left:0;"></ul>
+<h4>🧠 Nhận định tổng quan:</h4>
+<div id="overallComment" style="font-weight:bold; font-size:18px;"></div>
+
+
+
+  <script>
+    async function fetchData() {
+      try {
+        const res = await fetch("https://api.binance.com/api/v3/klines?symbol=SOLUSDT&interval=1h&limit=500");
+        const data = await res.json();
+        const closes = data.map(c => parseFloat(c[4]));
+        const price = closes[closes.length - 1];
+
+        function EMA(prices, period) {
+          const k = 2 / (period + 1);
+          let ema = prices[0];
+          for (let i = 1; i < prices.length; i++) {
+            ema = prices[i] * k + ema * (1 - k);
+          }
+          return ema;
+        }
+
+        function RSI(prices, period) {
+          let gain = 0, loss = 0;
+          for (let i = 1; i <= period; i++) {
+            const change = prices[i] - prices[i - 1];
+            if (change >= 0) gain += change;
+            else loss -= change;
+          }
+          let avgGain = gain / period;
+          let avgLoss = loss / period;
+          for (let i = period + 1; i < prices.length; i++) {
+            const change = prices[i] - prices[i - 1];
+            const g = Math.max(change, 0);
+            const l = Math.max(-change, 0);
+            avgGain = (avgGain * (period - 1) + g) / period;
+            avgLoss = (avgLoss * (period - 1) + l) / period;
+          }
+          if (avgLoss === 0) return 100;
+          const rs = avgGain / avgLoss;
+          return 100 - (100 / (1 + rs));
+        }
+
+        function MACD(prices) {
+          const ema12 = EMA(prices, 12);
+          const ema26 = EMA(prices, 26);
+          const macd = ema12 - ema26;
+
+          const macdSeries = [];
+          for (let i = 0; i < prices.length; i++) {
+            const e12 = EMA(prices.slice(0, i + 1), 12);
+            const e26 = EMA(prices.slice(0, i + 1), 26);
+            macdSeries.push(e12 - e26);
+          }
+
+          const signal = EMA(macdSeries, 9);
+          return {
+            macd: macd.toFixed(4),
+            signal: signal.toFixed(4),
+            histogram: (macd - signal).toFixed(4)
+          };
+        }
+
+        const ema20 = EMA(closes, 20);
+        const rsi6 = RSI(closes.slice(-100), 6);
+        const rsi24 = RSI(closes.slice(-100), 24);
+        const macdObj = MACD(closes);
+
+        // Gán giá trị lên UI
+        document.getElementById("price").innerText = price + " USDT";
+        document.getElementById("ema20").innerText = ema20.toFixed(4);
+        document.getElementById("rsi6").innerText = rsi6.toFixed(2);
+        document.getElementById("rsi24").innerText = rsi24.toFixed(2);
+        document.getElementById("macd").innerText = macdObj.macd;
+        document.getElementById("signal").innerText = macdObj.signal;
+        document.getElementById("histogram").innerText = macdObj.histogram;
+
+        // === 10 điều kiện kiểm tra ===
+       let score = 0;
+const conditions = [];
+let bullish = 0;
+let bearish = 0;
+
+function check(cond, label, posNote, negNote) {
+  if (cond) {
+    score++;
+    bullish++;
+    conditions.push(`<li class="green">✅ ${label} → ${posNote}</li>`);
+  } else {
+    bearish++;
+    conditions.push(`<li class="red">❌ ${label} → ${negNote}</li>`);
+  }
+}
+
+check(price > ema20, "Giá > EMA20", "Xu hướng ngắn hạn đang tăng", "Giá yếu hơn đường trung bình");
+check(rsi6 > 60, "RSI(6) > 60", "Động lực tăng ngắn hạn mạnh", "Động lực tăng chưa đủ");
+check(rsi24 > 50, "RSI(24) > 50", "Tăng dài hạn đang hình thành", "Xu hướng dài hạn chưa xác nhận");
+check(parseFloat(macdObj.macd) > 0, "MACD dương", "Xu hướng tăng", "Xu hướng giảm");
+check(parseFloat(macdObj.histogram) > 0, "Histogram dương", "Lực tăng hiện tại", "Lực giảm đang mạnh hơn");
+check(parseFloat(macdObj.macd) > parseFloat(macdObj.signal), "MACD > Signal", "MACD giao cắt lên", "MACD chưa cắt lên");
+check(price > ema20 * 1.005, "Giá > EMA20 0.5%", "Đã breakout đáng kể", "Giá chưa thoát đủ mạnh");
+check(rsi6 > rsi24, "RSI(6) > RSI(24)", "Động lượng tăng ngắn hạn tăng", "Động lượng yếu đi");
+check(rsi6 < 85, "RSI < 85", "Chưa quá mua", "Có thể bị quá mua");
+check(parseFloat(macdObj.histogram) > 0.05, "Histogram > 0.05", "Lực tăng đáng kể", "Histogram yếu");
+
+document.getElementById("conditionsList").innerHTML = conditions.join("");
+
+const signalEl = document.getElementById("signalText");
+const commentEl = document.getElementById("overallComment");
+
+if (score >= 6 && bullish > bearish) {
+  signalEl.innerText = "✅ CANH LONG – xác suất cao (" + score + "/10)";
+  signalEl.className = "green";
+  commentEl.innerText = "Đa số chỉ báo đang ủng hộ xu hướng tăng, có thể xem xét vào lệnh LONG khi có điểm vào đẹp.";
+} else if (score >= 6 && bearish > bullish) {
+  signalEl.innerText = "🔻 CANH SHORT – xác suất cao (" + score + "/10)";
+  signalEl.className = "red";
+  commentEl.innerText = "Phần lớn tín hiệu cho thấy thị trường yếu, bạn nên ưu tiên chiến lược SHORT.";
+} else {
+  signalEl.innerText = "⏸️ CHỜ – chưa đủ điều kiện rõ ràng (" + score + "/10)";
+  signalEl.className = "gray";
+  commentEl.innerText = "Chỉ báo chưa đồng thuận, tốt nhất nên đứng ngoài quan sát.";
+}
+
+
+
+      } catch (err) {
+        console.error("Lỗi khi tải dữ liệu: ", err);
+      }
+    }
+
+    fetchData();
+    setInterval(fetchData,  1000);
+  </script>
+</body>
+</html>
